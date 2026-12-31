@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mecânica de Carros 3D</title>
+<style>
+body{margin:0;overflow:hidden;font-family:sans-serif}
+#hud{position:fixed;top:10px;left:10px;color:#fff;background:#0008;padding:8px 12px;border-radius:8px}
+#msg{position:fixed;bottom:20px;width:100%;text-align:center;color:#fff;font-size:22px;text-shadow:0 0 6px #000}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+</head><body>
+<div id="hud">R$ <span id="money">3000</span> | <span id="speed">0</span> km/h</div>
+<div id="msg"></div>
+<script type="module">
+import * as THREE from 'three';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x87ceeb);scene.fog=new THREE.Fog(0x87ceeb,60,220);
+const cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,500);
+const r=new THREE.WebGLRenderer({antialias:true});r.setSize(innerWidth,innerHeight);r.shadowMap.enabled=true;document.body.appendChild(r.domElement);
+addEventListener('resize',()=>{r.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+scene.add(new THREE.HemisphereLight(0xffffff,0x555555,0.8));
+const sun=new THREE.DirectionalLight(0xffffff,0.9);sun.position.set(40,80,20);sun.castShadow=true;
+sun.shadow.camera.left=-120;sun.shadow.camera.right=120;sun.shadow.camera.top=120;sun.shadow.camera.bottom=-120;scene.add(sun);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshStandardMaterial({color:0x4a7a3a}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const road=new THREE.Mesh(new THREE.PlaneGeometry(14,300),new THREE.MeshStandardMaterial({color:0x333333}));
+road.rotation.x=-Math.PI/2;road.position.y=0.02;scene.add(road);
+const road2=road.clone();road2.rotation.z=Math.PI/2;scene.add(road2);
+function box(w,h,d,c,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:c}));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
+const zones=[];
+function zone(nome,cor,x,z,acao){
+ box(18,8,14,cor,x,4,z);box(18,0.1,14,0xffffff,x,0.05,z+14);
+ const pad=new THREE.Mesh(new THREE.CircleGeometry(5,32),new THREE.MeshBasicMaterial({color:cor,transparent:true,opacity:0.5}));
+ pad.rotation.x=-Math.PI/2;pad.position.set(x,0.05,z+14);scene.add(pad);
+ zones.push({nome,x,z:z+14,acao})}
+zone('Ferro-velho',0x8b4513,-40,-40,()=>say('Ferro-velho: em breve você compra carros aqui'));
+zone('Oficina',0x2c6fbb,40,-40,()=>say('Oficina: em breve você conserta aqui'));
+zone('Concessionária',0x2e9b4e,-40,40,()=>say('Concessionária: em breve você vende aqui'));
+zone('Oficina de remap',0x8e44ad,40,40,()=>say('Remap: em breve'));
+// carros velhos decorativos no ferro-velho
+for(let i=0;i<5;i++){const c=makeCar(0x777755);c.position.set(-55+i*6,0,-62);c.rotation.y=Math.random()*3;scene.add(c)}
+for(let i=0;i<40;i++)box(2,6+Math.random()*6,2,0x225522,(Math.random()-0.5)*400,3,(Math.random()-0.5)*400+((Math.random()>0.5)?80:-80)).position.y=4;
+function makeCar(cor){
+ const g=new THREE.Group();
+ const mat=new THREE.MeshStandardMaterial({color:cor});
+ const body=new THREE.Mesh(new THREE.BoxGeometry(2,0.8,4.2),mat);body.position.y=0.8;body.castShadow=true;g.add(body);
+ const cab=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.7,2.2),new THREE.MeshStandardMaterial({color:0x99ccee}));cab.position.set(0,1.45,-0.2);cab.castShadow=true;g.add(cab);
+ for(const [x,z] of [[-1,1.3],[1,1.3],[-1,-1.3],[1,-1.3]]){
+  const w=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,0.35,16),new THREE.MeshStandardMaterial({color:0x111111}));
+  w.rotation.z=Math.PI/2;w.position.set(x,0.45,z);g.add(w)}
+ return g}
+const car=makeCar(0xd62828);car.position.set(0,0,20);scene.add(car);
+let v=0;const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let near=null;const msg=document.getElementById('msg');
+function say(t){msg.textContent=t;setTimeout(()=>{if(msg.textContent===t)msg.textContent=''},3000)}
+function interact(){if(near)near.acao()}
+const clock=new THREE.Clock();
+function loop(){
+ requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05);
+ const up=keys['w']||keys['arrowup'],down=keys['s']||keys['arrowdown'];
+ const left=keys['a']||keys['arrowleft'],right=keys['d']||keys['arrowright'];
+ if(up)v+=18*dt;else if(down)v-=22*dt;else v*=Math.pow(0.5,dt);
+ v=Math.max(-8,Math.min(30,v));
+ if(Math.abs(v)>0.3){const s=(left?1:0)-(right?1:0);car.rotation.y+=s*1.6*dt*Math.sign(v)*Math.min(1,Math.abs(v)/6)}
+ car.position.x+=Math.sin(car.rotation.y)*v*dt;car.position.z+=Math.cos(car.rotation.y)*v*dt;
+ document.getElementById('speed').textContent=Math.round(Math.abs(v)*3.6);
+ const back=new THREE.Vector3(-Math.sin(car.rotation.y)*9,5,-Math.cos(car.rotation.y)*9);
+ cam.position.lerp(car.position.clone().add(back),0.08);cam.lookAt(car.position.x,1.5,car.position.z);
+ near=null;for(const z of zones){if(Math.hypot(car.position.x-z.x,car.position.z-z.z)<6)near=z}
+ if(near&&!msg.textContent.includes(':'))msg.textContent=near.nome+' - aperte E';else if(!near&&msg.textContent.includes(' - aperte E'))msg.textContent='';
+ r.render(scene,cam)}
+loop();
+</script></body></html>
