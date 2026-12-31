@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carro Velho Fix 3D</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#111;font-family:sans-serif;color:#eee}
+#hud{position:absolute;top:8px;left:8px;background:#000a;padding:8px 12px;border-radius:8px;max-width:340px}
+#painel{position:absolute;right:8px;top:8px;width:320px;max-height:90vh;overflow:auto;background:#000c;padding:10px;border-radius:8px;display:none}
+button{padding:6px 10px;margin:3px;border:0;border-radius:6px;background:#e67e22;color:#fff;font-size:14px}
+button:disabled{background:#555}
+.parte{background:#2a2a2a;padding:6px;margin:4px 0;border-radius:6px;font-size:14px}
+.bar{height:6px;background:#444;border-radius:3px}
+.bar div{height:6px;background:#e74c3c;border-radius:3px}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="painel"></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+
+const NOMES=["bloco","cabeçote","radiador","coletor de escape","coletor de admissão","caixa de transmissão","bateria"];
+const CARROS=[["Paraty",1500],["Gol",1800],["L200",4000],["Dodge Ram",5000]];
+const HUMORES=[["animado",1.3],["normal",1],["azedo",0.7]];
+let din=3000,carro=null,scanner=false,humor=1,ocupado=false,aviso="Ande até uma construção.",atual=null;
+const $=id=>document.getElementById(id);
+
+setInterval(()=>{humor=Math.floor(Math.random()*3);hud()},600000);
+
+function hud(){
+ $("hud").innerHTML="Dinheiro: R$ <b>"+din+"</b><br>Humor do comprador: <b>"+HUMORES[humor][0]+"</b><br>"+aviso+"<br><small>W A S D ou setas para andar</small>";
+}
+function msg(t){aviso=t;hud();painel()}
+
+function comprar(){
+ if(carro)return msg("Você já tem um carro.");
+ if(din<800)return msg("Sem dinheiro.");
+ const c=CARROS[Math.floor(Math.random()*CARROS.length)];
+ din-=800;scanner=false;
+ carro={nome:c[0],valor:c[1],partes:NOMES.map(n=>({n:n,d:Math.floor(Math.random()*100)}))};
+ msg("Você comprou um "+c[0]+" por R$ 800. Leve para a garagem.");
+}
+function escanear(){if(carro){scanner=true;msg("O scanner mostrou os defeitos. Leve para a oficina.")}}
+function trocar(i){
+ if(din<200)return msg("Sem dinheiro.");
+ din-=200;carro.partes[i].d=0;msg("Peça trocada.");
+}
+function reparar(i,custo,seg,quem){
+ if(ocupado)return msg("A máquina está ocupada.");
+ const p=carro.partes[i];
+ if(p.d>90)return msg("Desgaste acima de 90. Tem que trocar.");
+ if(din<custo)return msg("Sem dinheiro.");
+ din-=custo;ocupado=true;msg(quem+" em "+p.n+"... "+seg+" segundos.");
+ setTimeout(()=>{p.d=Math.min(p.d,10);ocupado=false;msg(p.n+" ficou pronta.")},seg*1000);
+}
+function retificar(i){reparar(i,50,10,"Retífica")}
+function pia(i){reparar(i,0,5,"Lavando na pia")}
+function vender(){
+ if(!carro)return;
+ const ruins=carro.partes.filter(p=>p.d>30);
+ if(ruins.length)return msg("O comprador exige desgaste até 30. Faltam: "+ruins.map(p=>p.n).join(", ")+".");
+ const preco=Math.round(carro.valor*HUMORES[humor][1]*1.5);
+ din+=preco;msg("Vendeu o "+carro.nome+" por R$ "+preco+"!");carro=null;
+}
+Object.assign(window,{comprar,escanear,trocar,retificar,pia,vender});
+
+function lista(acoes){
+ if(!carro)return "<p>Você não tem carro.</p>";
+ let h="<p><b>"+carro.nome+"</b></p>";
+ carro.partes.forEach((q,i)=>{
+  h+='<div class="parte">'+q.n+(scanner?" — desgaste "+q.d+'<div class="bar"><div style="width:'+q.d+'%"></div></div>':" — ?");
+  if(acoes){
+   h+='<br><button onclick="trocar('+i+')">Trocar (R$ 200)</button>';
+   h+=(q.n=="radiador"||q.n=="coletor de admissão")?'<button onclick="pia('+i+')">Lavar na pia</button>':'<button onclick="retificar('+i+')">Retificar (R$ 50)</button>';
+  }
+  h+="</div>";
+ });
+ return h;
+}
+function painel(){
+ const p=$("painel");
+ if(!atual){p.style.display="none";return}
+ p.style.display="block";
+ let h="<h3>"+atual.nome+"</h3>";
+ if(atual.id=="ferro")h+='<button onclick="comprar()">Comprar carro (R$ 800)</button>';
+ if(atual.id=="garagem")h+='<button onclick="escanear()"'+(carro?"":" disabled")+'>Usar scanner</button>'+lista(false);
+ if(atual.id=="oficina")h+=lista(true);
+ if(atual.id=="conc")h+='<button onclick="vender()"'+(carro?"":" disabled")+'>Vender carro</button>';
+ p.innerHTML=h;
+}
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,1.1));
+const sol=new THREE.DirectionalLight(0xffffff,0.8);
+sol.position.set(20,40,10);scene.add(sol);
+
+function plano(w,h,cor,y){
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshLambertMaterial({color:cor}));
+ m.rotation.x=-Math.PI/2;m.position.y=y;scene.add(m);
+}
+plano(140,140,0x3a7d3a,0);
+plano(140,8,0x333333,0.02);
+plano(8,140,0x333333,0.02);
+
+const LUGARES=[
+ {id:"ferro",nome:"Ferro-velho",x:-22,z:-18,cor:0x8d6e63},
+ {id:"oficina",nome:"Oficina",x:22,z:-18,cor:0x1976d2},
+ {id:"garagem",nome:"Garagem",x:-22,z:18,cor:0x607d8b},
+ {id:"conc",nome:"Concessionária",x:22,z:18,cor:0xc62828}
+];
+function placa(t){
+ const c=document.createElement("canvas");c.width=512;c.height=128;
+ const g=c.getContext("2d");
+ g.fillStyle="#fff";g.fillRect(0,0,512,128);
+ g.fillStyle="#000";g.font="bold 52px sans-serif";g.textAlign="center";g.fillText(t,256,82);
+ return new THREE.Mesh(new THREE.PlaneGeometry(10,2.5),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+}
+LUGARES.forEach(l=>{
+ const b=new THREE.Mesh(new THREE.BoxGeometry(16,8,12),new THREE.MeshLambertMaterial({color:l.cor}));
+ b.position.set(l.x,4,l.z);scene.add(b);
+ const p=placa(l.nome);p.position.set(l.x,10,l.z+1);scene.add(p);
+});
+
+const jog=new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshLambertMaterial({color:0xffa000}));
+jog.position.set(0,1,0);scene.add(jog);
+
+const carMesh=new THREE.Group();
+const corpo=new THREE.Mesh(new THREE.BoxGeometry(3.4,1,1.8),new THREE.MeshLambertMaterial({color:0x2e7d32}));
+corpo.position.y=0.5;
+const cabine=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.8,1.6),new THREE.MeshLambertMaterial({color:0x81c784}));
+cabine.position.set(-0.2,1.3,0);
+carMesh.add(corpo,cabine);scene.add(carMesh);
+
+const teclas={};
+addEventListener("keydown",e=>teclas[e.key.toLowerCase()]=true);
+addEventListener("keyup",e=>teclas[e.key.toLowerCase()]=false);
+
+function bate(x,z){
+ return LUGARES.some(l=>Math.abs(x-l.x)<8.8&&Math.abs(z-l.z)<6.8);
+}
+function loop(){
+ requestAnimationFrame(loop);
+ let dx=0,dz=0;
+ if(teclas.w||teclas.arrowup)dz-=1;
+ if(teclas.s||teclas.arrowdown)dz+=1;
+ if(teclas.a||teclas.arrowleft)dx-=1;
+ if(teclas.d||teclas.arrowright)dx+=1;
+ const nx=Math.max(-60,Math.min(60,jog.position.x+dx*0.3));
+ const nz=Math.max(-60,Math.min(60,jog.position.z+dz*0.3));
+ if(!bate(nx,jog.position.z))jog.position.x=nx;
+ if(!bate(jog.position.x,nz))jog.position.z=nz;
+ camera.position.set(jog.position.x,14,jog.position.z+16);
+ camera.lookAt(jog.position);
+ carMesh.visible=!!carro;
+ carMesh.position.set(jog.position.x+3.5,0,jog.position.z+1.5);
+ let perto=null;
+ LUGARES.forEach(l=>{
+  if(Math.abs(jog.position.x-l.x)<11&&Math.abs(jog.position.z-l.z)<9)perto=l;
+ });
+ if(perto!==atual){atual=perto;painel()}
+ renderer.render(scene,camera);
+}
+hud();
+loop();
+</script>
+</body>
+</html>
