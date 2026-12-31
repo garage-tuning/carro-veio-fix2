@@ -5,14 +5,47 @@
 body{margin:0;overflow:hidden;font-family:sans-serif}
 #hud{position:fixed;top:10px;left:10px;color:#fff;background:#0008;padding:8px 12px;border-radius:8px}
 #msg{position:fixed;bottom:20px;width:100%;text-align:center;color:#fff;font-size:22px;text-shadow:0 0 6px #000}
+#panel{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(620px,92vw);max-height:80vh;overflow:auto;background:#222;color:#eee;padding:14px;border-radius:12px;box-shadow:0 0 30px #000}
+#panel button{background:#e67e22;border:0;color:#fff;padding:7px 11px;margin:3px;border-radius:6px;cursor:pointer}
+#panel button:disabled{background:#555;cursor:default}
+#panel .box{background:#333;padding:8px;border-radius:8px;margin:8px 0}
+#panel .x{float:right;background:#c0392b}
 </style>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
-<div id="hud">R$ <span id="money">3000</span> | <span id="speed">0</span> km/h<br><small>Mouse: arraste para girar a câmera, roda para zoom</small></div>
+<div id="hud">R$ <span id="money">3000</span> | <span id="speed">0</span> km/h<br><small>WASD dirige, E entra nos lugares, Esc fecha o menu. Mouse gira a câmera.</small></div>
 <div id="msg"></div>
+<div id="panel"></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+/* ---------- DADOS DO JOGO ---------- */
+const MODELS=[
+ {n:'Paraty',motor:'S50',hp:70,price:1500,cor:0x3366cc},
+ {n:'Gol',motor:'OHC 1.0',hp:55,price:1200,cor:0xdddddd},
+ {n:'L200',motor:'S250',hp:105,price:4000,cor:0x2e7d32},
+ {n:'Dodge Ram',motor:'S250',hp:150,price:6000,cor:0x222222}];
+const DEF={
+ ferrugem:{nome:'Lataria enferrujada',custo:400,motor:false},
+ motor:{nome:'Motor fraco',custo:900,motor:true},
+ suspensao:{nome:'Suspensão ruim',custo:500,motor:false},
+ pintura:{nome:'Pintura estragada',custo:350,motor:false},
+ cambio:{nome:'Câmbio com defeito',custo:800,motor:false}};
+const TURBOS={Pequeno:{hp:50,preco:1500},Médio:{hp:75,preco:2500},Grande:{hp:100,preco:4000}};
+const REMAPS={Básico:{hp:10,preco:300},Médio:{hp:30,preco:800},'Mais potente':{hp:60,preco:1800}};
+const PARTS=['Bloco','Cabeçote','Coletor de escape','Coletor de admissão'];
+let uid=1;
+const S={money:3000,cars:[],sel:null,scanner:1,menu:null,note:''};
+function newCar(){
+ const m=MODELS[Math.floor(Math.random()*MODELS.length)];
+ const ks=Object.keys(DEF);const n=2+Math.floor(Math.random()*3);const d=[];
+ while(d.length<n){const k=ks[Math.floor(Math.random()*ks.length)];if(!d.includes(k))d.push(k)}
+ return {id:uid++,...m,price:Math.round(m.price*(0.8+Math.random()*0.5)),defects:d,turbo:null,remap:null,sport:[],
+  wear:PARTS.map(p=>({p,v:Math.floor(Math.random()*100)}))}}
+let junk=[newCar(),newCar(),newCar(),newCar()];
+function hp(c){let h=c.hp;if(c.defects.includes('motor'))h*=0.7;
+ if(c.turbo)h+=TURBOS[c.turbo].hp;if(c.remap)h+=REMAPS[c.remap].hp;h+=c.sport.length*8;return Math.round(h)}
+/* ---------- MUNDO 3D ---------- */
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87ceeb);scene.fog=new THREE.Fog(0x87ceeb,60,240);
 const cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,500);
 const r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(devicePixelRatio,2));r.setSize(innerWidth,innerHeight);r.shadowMap.enabled=true;document.body.appendChild(r.domElement);
@@ -28,22 +61,20 @@ function roadStrip(w,l,rot){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,l),
 roadStrip(14,400,0);roadStrip(14,400,Math.PI/2);
 function rbox(w,h,d,c,x,y,z,rad=0.4){const m=new THREE.Mesh(new RoundedBoxGeometry(w,h,d,6,rad),M(c));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
 const zones=[];
-function building(cor,x,z){
+function zone(nome,cor,x,z,acao){
  rbox(18,7,14,cor,x,3.5,z,1.2);
  const roof=new THREE.Mesh(new THREE.CylinderGeometry(7.5,7.5,18,24,1,false,0,Math.PI),M(0xdddddd));
- roof.rotation.z=Math.PI/2;roof.rotation.y=Math.PI/2;roof.position.set(x,7,z);roof.castShadow=true;scene.add(roof)}
-function zone(nome,cor,x,z,acao){
- building(cor,x,z);
+ roof.rotation.z=Math.PI/2;roof.rotation.y=Math.PI/2;roof.position.set(x,7,z);roof.castShadow=true;scene.add(roof);
  const pad=new THREE.Mesh(new THREE.CircleGeometry(5,40),new THREE.MeshBasicMaterial({color:cor,transparent:true,opacity:0.55}));
  pad.rotation.x=-Math.PI/2;pad.position.set(x,0.05,z+14);scene.add(pad);
  zones.push({nome,x,z:z+14,acao})}
-zone('Ferro-velho',0x8b4513,-40,-40,()=>say('Ferro-velho: em breve você compra carros aqui'));
-zone('Oficina',0x2c6fbb,40,-40,()=>say('Oficina: em breve você conserta aqui'));
-zone('Concessionária',0x2e9b4e,-40,40,()=>say('Concessionária: em breve você vende aqui'));
-zone('Oficina de remap',0x8e44ad,40,40,()=>say('Remap: em breve'));
+zone('Ferro-velho',0x8b4513,-40,-40,()=>UI.open('junk'));
+zone('Oficina',0x2c6fbb,40,-40,()=>UI.open('shop'));
+zone('Garagem',0xe67e22,-40,40,()=>UI.open('garage'));
+zone('Concessionária',0x2e9b4e,40,40,()=>say('Concessionária: em breve você vende seus carros aqui'));
 function makeCar(cor){
  const g=new THREE.Group();
- const body=new THREE.Mesh(new RoundedBoxGeometry(2,0.8,4.2,8,0.35),M(cor,{metalness:0.4,roughness:0.35}));body.position.y=0.85;body.castShadow=true;g.add(body);
+ g.body=new THREE.Mesh(new RoundedBoxGeometry(2,0.8,4.2,8,0.35),M(cor,{metalness:0.4,roughness:0.35}));g.body.position.y=0.85;g.body.castShadow=true;g.add(g.body);
  const cab=new THREE.Mesh(new RoundedBoxGeometry(1.7,0.75,2.2,8,0.3),M(0x99ccee,{metalness:0.6,roughness:0.15}));cab.position.set(0,1.5,-0.2);cab.castShadow=true;g.add(cab);
  for(const x of [-0.7,0.7]){const l=new THREE.Mesh(new THREE.SphereGeometry(0.2,12,12),new THREE.MeshBasicMaterial({color:0xffffaa}));l.position.set(x,0.95,2.05);g.add(l)}
  g.wheels=[];
@@ -51,21 +82,68 @@ function makeCar(cor){
   const w=new THREE.Group();
   const t=new THREE.Mesh(new THREE.CylinderGeometry(0.46,0.46,0.4,24),M(0x111111));t.rotation.z=Math.PI/2;t.castShadow=true;w.add(t);
   const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.42,16),M(0xcccccc,{metalness:0.8}));hub.rotation.z=Math.PI/2;w.add(hub);
-  w.position.set(x,0.46,z);g.add(w);g.wheels.push(w)}
+  w.rotation.order='YXZ';w.position.set(x,0.46,z);g.add(w);g.wheels.push(w)}
  return g}
-// ferro-velho: carros velhos
 for(let i=0;i<5;i++){const c=makeCar(0x8a7a55);c.position.set(-58+i*6,0,-64);c.rotation.y=Math.random()*3;scene.add(c)}
-// árvores redondas
 for(let i=0;i<60;i++){
  const x=(Math.random()-0.5)*500,z=(Math.random()-0.5)*500;
  if(Math.abs(x)<14||Math.abs(z)<14||(Math.abs(x)<75&&Math.abs(z)<75))continue;
  const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.6,3,10),M(0x6b4423));tr.position.set(x,1.5,z);tr.castShadow=true;scene.add(tr);
  const lf=new THREE.Mesh(new THREE.SphereGeometry(2.6+Math.random(),16,16),M(0x2f8f3f));lf.position.set(x,4.5,z);lf.castShadow=true;scene.add(lf)}
 const car=makeCar(0xd62828);car.position.set(0,0,20);scene.add(car);
+/* ---------- MENUS ---------- */
+const panel=document.getElementById('panel');
+const moneyEl=document.getElementById('money');
+const UI={
+ open(n){S.menu=n;S.note='';UI.draw()},
+ close(){S.menu=null;panel.style.display='none'},
+ note(t){S.note=t;UI.draw()},
+ cur(){return S.cars.find(c=>c.id===S.sel)},
+ buy(id){const c=junk.find(x=>x.id===id);if(!c||S.money<c.price)return;
+  S.money-=c.price;S.cars.push(c);junk=junk.filter(x=>x!==c);S.sel=c.id;car.body.material.color.set(c.cor);UI.note('Você comprou o '+c.n+'. Ele já está na garagem.')},
+ renew(){junk=[newCar(),newCar(),newCar(),newCar()];UI.note('Chegaram carros novos no ferro-velho.')},
+ pick(id){S.sel=id;car.body.material.color.set(UI.cur().cor);UI.note('Carro escolhido: '+UI.cur().n)},
+ fix(k){const c=UI.cur();const d=DEF[k];if(S.money<d.custo)return;S.money-=d.custo;c.defects=c.defects.filter(x=>x!==k);UI.note('Consertado: '+d.nome)},
+ scan(){if(S.money<2000)return;S.money-=2000;S.scanner=2;UI.note('Scanner avançado comprado. Agora você vê defeitos escondidos.')},
+ swap(i){if(S.money<300)return;S.money-=300;UI.cur().wear[i].v=5;UI.note('Peça trocada.')},
+ grind(i){const c=UI.cur();UI.note('Retificando... 10 segundos');setTimeout(()=>{c.wear[i].v=Math.max(0,c.wear[i].v-40);if(S.menu==='shop')UI.note('Retífica concluída com sucesso.')},10000)},
+ turbo(i){const k=Object.keys(TURBOS)[i];if(S.money<TURBOS[k].preco)return;S.money-=TURBOS[k].preco;UI.cur().turbo=k;UI.note('Turbo '+k+' instalado.')},
+ remap(i){const k=Object.keys(REMAPS)[i];if(S.money<REMAPS[k].preco)return;S.money-=REMAPS[k].preco;UI.cur().remap=k;UI.note('Remap '+k+' feito.')},
+ sport(i){const c=UI.cur();const p=PARTS[i];if(S.money<600||c.sport.includes(p))return;S.money-=600;c.sport.push(p);UI.note(p+' esportivo instalado.')},
+ draw(){
+  moneyEl.textContent=S.money;
+  const c=UI.cur();
+  const titles={junk:'Ferro-velho',garage:'Garagem',shop:'Oficina'};
+  let h=`<button class='x' onclick='UI.close()'>Fechar</button><h2>${titles[S.menu]}</h2><div>Dinheiro: R$ ${S.money}</div>`;
+  if(S.note)h+=`<div class='box'>${S.note}</div>`;
+  if(S.menu==='junk'){
+   h+=junk.map(x=>`<div class='box'><b>${x.n}</b> (${x.motor}) - ${x.hp} cv - R$ ${x.price}<button ${S.money<x.price?'disabled':''} onclick='UI.buy(${x.id})'>Comprar</button></div>`).join('');
+   h+=`<button onclick='UI.renew()'>Ver outros carros</button>`}
+  if(S.menu==='garage'){
+   h+=S.cars.length?S.cars.map(x=>`<div class='box'><b>${x.n}</b> (${x.motor}) - ${hp(x)} cv - ${x.defects.length} defeito(s)${x.id===S.sel?' - EM USO':''}<button onclick='UI.pick(${x.id})'>Usar este carro</button></div>`).join(''):'<p>Garagem vazia. Compre um carro no ferro-velho.</p>'}
+  if(S.menu==='shop'){
+   if(!c)h+='<p>Escolha um carro na garagem primeiro.</p>';
+   else{
+    h+=`<div class='box'><b>${c.n}</b> - ${hp(c)} cv</div>`;
+    const vis=c.defects.filter(k=>DEF[k].motor||S.scanner>1);
+    h+=`<div class='box'><b>Scanner ${S.scanner===1?'básico (só motor)':'avançado'}</b><br>`;
+    h+=vis.length?vis.map(k=>`${DEF[k].nome} - R$ ${DEF[k].custo}<button ${S.money<DEF[k].custo?'disabled':''} onclick='UI.fix("${k}")'>Consertar</button><br>`).join(''):'Nenhum defeito encontrado.';
+    if(S.scanner===1)h+=`<br><button ${S.money<2000?'disabled':''} onclick='UI.scan()'>Scanner avançado R$ 2000</button>`;
+    h+='</div>';
+    h+=`<div class='box'><b>Desgaste das peças</b><br>`+c.wear.map((w,i)=>`${w.p}: ${w.v} `+(w.v>90?`<button onclick='UI.swap(${i})'>Trocar R$ 300</button>`:`<button onclick='UI.grind(${i})'>Retífica</button>`)+'<br>').join('')+'</div>';
+    h+=`<div class='box'><b>Turbo</b><br>`+Object.keys(TURBOS).map((k,i)=>`<button ${S.money<TURBOS[k].preco?'disabled':''} onclick='UI.turbo(${i})'>${k} +${TURBOS[k].hp} cv R$ ${TURBOS[k].preco}</button>`).join('')+'</div>';
+    h+=`<div class='box'><b>Remap</b><br>`+Object.keys(REMAPS).map((k,i)=>`<button ${S.money<REMAPS[k].preco?'disabled':''} onclick='UI.remap(${i})'>${k} +${REMAPS[k].hp} cv R$ ${REMAPS[k].preco}</button>`).join('')+'</div>';
+    h+=`<div class='box'><b>Peças esportivas</b><br>`+PARTS.map((p,i)=>`<button ${S.money<600||c.sport.includes(p)?'disabled':''} onclick='UI.sport(${i})'>${p} esportivo R$ 600</button>`).join('')+'</div>'}}
+  panel.innerHTML=h;panel.style.display='block'}
+};
+window.UI=UI;
+/* ---------- CONTROLES ---------- */
 let v=0,steer=0;const keys={};
-addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact()});
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+ if(k==='escape'){UI.close();return}
+ if(S.menu)return;
+ keys[k]=true;if(k==='e'&&near)near.acao()});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
-// câmera: arrastar com o mouse ou o dedo
 let camYaw=0,camPitch=0.35,camDist=10,drag=false,lastX=0,lastY=0,idle=0;
 const cv=r.domElement;
 cv.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;cv.setPointerCapture(e.pointerId)});
@@ -76,28 +154,28 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;
 cv.addEventListener('wheel',e=>{camDist=Math.max(5,Math.min(25,camDist+e.deltaY*0.01))});
 let near=null;const msg=document.getElementById('msg');
 function say(t){msg.textContent=t;setTimeout(()=>{if(msg.textContent===t)msg.textContent=''},3000)}
-function interact(){if(near)near.acao()}
 const clock=new THREE.Clock();
-const camPos=new THREE.Vector3();
+const camPos=new THREE.Vector3(0,6,32);
 function loop(){
  requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05);
- const up=keys['w']||keys['arrowup'],down=keys['s']||keys['arrowdown'];
- const left=keys['a']||keys['arrowleft'],right=keys['d']||keys['arrowright'];
+ const on=!S.menu;
+ const up=on&&(keys['w']||keys['arrowup']),down=on&&(keys['s']||keys['arrowdown']);
+ const left=on&&(keys['a']||keys['arrowleft']),right=on&&(keys['d']||keys['arrowright']);
  if(up)v+=18*dt;else if(down)v-=22*dt;else v*=Math.pow(0.5,dt);
  v=Math.max(-8,Math.min(30,v));
  const s=(left?1:0)-(right?1:0);
  steer+=(s-steer)*Math.min(1,dt*8);
  if(Math.abs(v)>0.3)car.rotation.y+=steer*1.6*dt*Math.sign(v)*Math.min(1,Math.abs(v)/6);
  car.position.x+=Math.sin(car.rotation.y)*v*dt;car.position.z+=Math.cos(car.rotation.y)*v*dt;
- car.wheels.forEach((w,i)=>{w.children.forEach(c=>c.rotation.x+=0);w.rotation.x+=v*dt/0.46;if(i<2)w.rotation.y=steer*0.4});
+ car.wheels.forEach((w,i)=>{w.rotation.x+=v*dt/0.46;if(i<2)w.rotation.y=steer*0.4});
  document.getElementById('speed').textContent=Math.round(Math.abs(v)*3.6);
- // câmera volta devagar para trás do carro quando solta o mouse
  if(!drag){idle+=dt;if(idle>1.5)camYaw*=Math.pow(0.2,dt)}
  const a=car.rotation.y+Math.PI+camYaw;
  const target=new THREE.Vector3(car.position.x+Math.sin(a)*camDist*Math.cos(camPitch),car.position.y+1.5+camDist*Math.sin(camPitch),car.position.z+Math.cos(a)*camDist*Math.cos(camPitch));
  camPos.lerp(target,Math.min(1,dt*6));cam.position.copy(camPos);cam.lookAt(car.position.x,1.5,car.position.z);
  near=null;for(const z of zones){if(Math.hypot(car.position.x-z.x,car.position.z-z.z)<6)near=z}
- if(near&&!msg.textContent.includes(':'))msg.textContent=near.nome+' - aperte E';else if(!near&&msg.textContent.includes(' - aperte E'))msg.textContent='';
+ if(near&&!S.menu&&!msg.textContent.includes(':'))msg.textContent=near.nome+' - aperte E';
+ else if((!near||S.menu)&&msg.textContent.includes(' - aperte E'))msg.textContent='';
  r.render(scene,cam)}
-camPos.set(0,6,32);loop();
+loop();
 </script></body></html>
