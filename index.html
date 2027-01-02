@@ -4,18 +4,23 @@
 <style>
 body{margin:0;overflow:hidden;font-family:sans-serif}
 #hud{position:fixed;top:10px;left:10px;color:#fff;background:#0008;padding:8px 12px;border-radius:8px}
-#msg{position:fixed;bottom:20px;width:100%;text-align:center;color:#fff;font-size:22px;text-shadow:0 0 6px #000}
+#msg{position:fixed;bottom:80px;width:100%;text-align:center;color:#fff;font-size:22px;text-shadow:0 0 6px #000}
 #panel{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(620px,92vw);max-height:80vh;overflow:auto;background:#222;color:#eee;padding:14px;border-radius:12px;box-shadow:0 0 30px #000}
 #panel button{background:#e67e22;border:0;color:#fff;padding:7px 11px;margin:3px;border-radius:6px;cursor:pointer}
 #panel button:disabled{background:#555;cursor:default}
 #sound{background:#333;color:white;border:1px solid #777;border-radius:5px;padding:3px 6px;cursor:pointer}
 #panel .box{background:#333;padding:8px;border-radius:8px;margin:8px 0}
 #panel .x{float:right;background:#c0392b}
+#bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+#bar div{width:64px;height:64px;background:#000a;border:2px solid #666;border-radius:8px;color:#fff;text-align:center;font-size:12px;padding-top:4px;box-sizing:border-box}
+#bar div b{display:block;font-size:20px}
+#bar div.on{border-color:#ffc400;background:#ffc40055}
 </style>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
-<div id="hud">R$ <span id="money">3000</span> | <span id="speed">0</span> km/h | Marcha <span id="gear">1</span> | <span id="rpm">850</span> RPM | <span id="mode">Dirigindo</span><br><small>WASD dirige / anda · F entra/sai do carro · E interage · Esc fecha · Mouse esquerdo pega peças ou gira câmera · Direito gira segurando uma peça. <button id='sound'>Som ligado</button></small></div>
+<div id="hud">R$ <span id="money">3000</span> | <span id="speed">0</span> km/h | Marcha <span id="gear">1</span> | <span id="rpm">850</span> RPM | <span id="mode">Dirigindo</span><br><small>WASD dirige / anda · F entra/sai do carro · E interage · 1 a 4 ferramentas · Esc fecha · Mouse esquerdo pega peças ou gira câmera · Direito gira segurando uma peça. <button id='sound'>Som ligado</button></small></div>
 <div id="msg"></div>
+<div id="bar"><div data-t="1"><b>1</b>Chave inglesa</div><div data-t="2"><b>2</b>Chave de fenda</div><div data-t="3"><b>3</b>Scanner</div><div data-t="4"><b>4</b>Tinta</div></div>
 <div id="panel"></div>
 <script type="module">
 import * as THREE from 'three';
@@ -28,7 +33,7 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 /* ---------- DADOS DO JOGO ---------- */
 const MODELS=[
- {n:'Paraty',motor:'S50',hp:70,price:1500,cor:0x3366cc},
+ {n:'Paraty',motor:'AP 1.8',hp:70,price:1500,cor:0x3366cc},
  {n:'Gol',motor:'OHC 1.0',hp:55,price:1200,cor:0xdddddd},
  {n:'L200',motor:'S250',hp:105,price:4000,cor:0x2e7d32},
  {n:'Dodge Ram',motor:'S250',hp:150,price:6000,cor:0x222222}];
@@ -43,15 +48,15 @@ const REMAPS={Básico:{hp:10,preco:300},Médio:{hp:30,preco:800},'Mais potente':
 const PARTS=['Bloco','Cabeçote','Coletor de escape','Coletor de admissão','Radiador','Bateria'];
 const EXHAUSTS={Original:{preco:0,tone:0.5,diam:0.09},Esportivo:{preco:450,tone:0.85,diam:0.14},Duplo:{preco:850,tone:1.1,diam:0.12}};
 const serviceParts=['Bloco','Cabeçote','Coletor de escape','Coletor de admissão','Radiador','Bateria'];
-function equip(c){if(c){c.exhaust??='Original';c.wear.forEach(w=>{w.removed??=false;w.busy??=false})}return c}
+function equip(c){if(c){c.exhaust??='Original';c.susp??=0;c.wear.forEach(w=>{w.removed??=false;w.busy??=false})}return c}
 
 let uid=1;
-const S={money:3000,cars:[],sel:null,scanner:1,menu:null,note:'',mood:1,moodT:0};const MOOD_SECONDS=60;
+const S={money:3000,cars:[],sel:null,scanner:1,menu:null,note:'',mood:1,moodT:0,tool:0};const MOOD_SECONDS=60;
 function newCar(){
  const m=MODELS[Math.floor(Math.random()*MODELS.length)];
  const ks=Object.keys(DEF);const n=2+Math.floor(Math.random()*3);const d=[];
  while(d.length<n){const k=ks[Math.floor(Math.random()*ks.length)];if(!d.includes(k))d.push(k)}
- return {id:uid++,...m,price:Math.round(m.price*(0.8+Math.random()*0.5)),defects:d,turbo:null,remap:null,sport:[],
+ return {id:uid++,...m,price:Math.round(m.price*(0.8+Math.random()*0.5)),defects:d,turbo:null,remap:null,sport:[],susp:0,
   exhaust:'Original',wear:PARTS.map(p=>({p,v:Math.floor(Math.random()*100),removed:false,busy:false}))}}
 let junk=[newCar(),newCar(),newCar(),newCar()];
 function hp(c){let h=c.hp;if(c.defects.includes('motor'))h*=0.7;
@@ -138,7 +143,7 @@ for(const x of [35.5,44.5]){
  lifts.push({x,z:-39,platform,raised:false});
  for(const a of [-1,1]){shopBlock(.35,3.7,.45,0xe2ad24,x+a*1.9,1.85,-39,true);shopBlock(.15,.08,5.8,0xe5b52a,x+a*1.48,.32,-39)}
  signText('ELEVADOR',x,2.9,-46.9,3,.6);
- zones.push({nome:'Elevador / ferramentas',x,z:-38,range:3,acao:()=>UI.open('shop')});
+ zones.push({nome:'Elevador',x,z:-38,range:3,acao:()=>UI.open('shop')});
  const gx=x-2.9;
  shopBlock(1.2,1.1,1.05,0x345f78,gx,.72,-45.3,true);
  shopBlock(1.2,.2,1.05,0xb2b7b8,gx,1.37,-45.3);
@@ -158,7 +163,6 @@ shopBlock(.9,.8,.6,0xc73a36,47.9,.6,-45.9);
 shopBlock(.62,.3,.05,0x222222,47.9,.72,-45.57);
 signText('BATERIA',47.7,2,-46.9,1.9,.5);
 zones.push({nome:'Carregador',x:47.5,z:-44.3,range:2.4,acao:()=>UI.open('charge')});
-zones.push({nome:'Oficina',x:40,z:-26,range:5,acao:()=>UI.open('shop')});
 
 zone('Ferro-velho',0x8b4513,-40,-40,()=>UI.open('junk'));
 zone('Garagem',0xe67e22,-40,40,()=>UI.open('garage'));
@@ -283,6 +287,50 @@ const panel=document.getElementById('panel');
 document.getElementById('sound').onclick=()=>{muted=!muted;document.getElementById('sound').textContent=muted?'Som desligado':'Som ligado';startAudio()};
 
 const moneyEl=document.getElementById('money');
+const TOOLS=['','Chave inglesa','Chave de fenda','Scanner','Lata de tinta'];
+const COLORS=[[0x346495,'Azul'],[0xb12c35,'Vermelho'],[0x202428,'Preto'],[0xdbdce1,'Prata'],[0x56704d,'Verde']];
+let colorIdx=0;
+function setTool(n){
+ S.tool=S.tool===n?0:n;
+ document.querySelectorAll('#bar div').forEach(d=>d.classList.toggle('on',+d.dataset.t===S.tool));
+ say(S.tool?TOOLS[S.tool]+' na mão.':'Mãos livres.');
+}
+document.querySelectorAll('#bar div').forEach(d=>d.onclick=()=>setTool(+d.dataset.t));
+// Mira: qual peça do motor está na frente do mecânico, em ordem.
+let partAim=0;
+function carPartsVisible(){return UI.cur()&&atLift()&&walking&&actorDist(atLift())<4.5}
+// Usa a ferramenta na mão (tecla Q ou clique esquerdo perto do carro no elevador).
+function useTool(){
+ const c=UI.cur();
+ if(!S.tool)return say('Escolha uma ferramenta: 1, 2, 3 ou 4.');
+ if(!c)return say('Você precisa de um carro em uso.');
+ if(!walking)return say('Saia do carro com F.');
+ const nearCar=Math.hypot(player.position.x-car.position.x,player.position.z-car.position.z)<4.2;
+ if(!nearCar)return say('Chegue perto do carro.');
+ if(S.tool===1){
+  if(!atLift())return say('Coloque o carro no elevador para mexer no motor.');
+  const i=partAim%c.wear.length,w=c.wear[i];
+  if(w.busy)return;
+  if(w.removed){w.removed=false;removeMesh(w);say(w.p+' colocado de volta.')}
+  else{w.removed=true;createPart(w,i);say(w.p+' retirado. Segure com o mouse e leve até a máquina.')}
+  partAim++;
+ }else if(S.tool===2){
+  c.susp=((c.susp||0)+1)%3;
+  const alt=['baixa','normal','alta'][c.susp];
+  say('Suspensão ajustada: altura '+alt+'.');
+  car.position.y=(atLift()?.raised?1.65:0)+[-.0,.0,.12][c.susp];
+  car.userData.susp=c.susp;
+ }else if(S.tool===3){
+  c.scanned=true;
+  const ach=c.defects.filter(k=>DEF[k].motor||S.scanner>1).map(k=>DEF[k].nome);
+  say('Scanner: '+(ach.length?ach.join(', '):'sem defeitos encontrados')+'.');
+ }else if(S.tool===4){
+  if(S.money<250)return say('Tinta custa R$ 250.');
+  S.money-=250;c.cor=COLORS[colorIdx%COLORS.length][0];updateCar(c);
+  say('Pintado de '+COLORS[colorIdx%COLORS.length][1]+'. Aperte C para mudar a cor.');
+  UI.draw&&moneyEl&&(moneyEl.textContent=S.money);
+ }
+}
 const UI={
  open(n){if(held){held.position.y=.12;held=null;drag=false}Object.keys(keys).forEach(k=>keys[k]=false);S.menu=n;S.note='';UI.draw()},
  close(){S.menu=null;panel.style.display='none'},
@@ -293,7 +341,6 @@ const UI={
  renew(){junk=[newCar(),newCar(),newCar(),newCar()];UI.note('Chegaram carros novos no ferro-velho.')},
  pick(id){if(UI.cur()?.wear.some(w=>w.removed)){UI.note('Reinstale as peças antes de trocar de carro.');return}if(atLift()?.raised){UI.note('Abaixe o elevador antes de trocar de carro.');return}S.sel=id;updateCar(UI.cur());UI.note('Carro escolhido: '+UI.cur().n)},
  fix(k){const c=UI.cur();const d=DEF[k];if(S.money<d.custo)return;S.money-=d.custo;c.defects=c.defects.filter(x=>x!==k);UI.note('Consertado: '+d.nome)},
- doScan(){UI.cur().scanned=true;UI.note('Carro escaneado: defeitos e desgaste das peças encontrados.')},
  offer(c){const base=c.hp*60+1000;const met=(c.req||[]).every(k=>!c.defects.includes(k));return Math.round(Math.max(500,(base+(hp(c)-c.hp)*40)*S.mood*(met?1:0.55)*(1-0.05*c.defects.length)))},
  sell(){const c=UI.cur();if(!c)return;if(c.wear.some(w=>w.removed||w.busy)){UI.note('Reinstale as peças antes de vender.');return;}const p=UI.offer(c);S.money+=p;S.cars=S.cars.filter(x=>x!==c);S.sel=S.cars.length?S.cars[0].id:null;updateCar(UI.cur());UI.note('Vendido por R$ '+p)},
  scan(){if(S.money<2000)return;S.money-=2000;S.scanner=2;UI.note('Scanner avançado comprado. Agora você vê defeitos escondidos.')},
@@ -301,17 +348,13 @@ const UI={
  turbo(i){const k=Object.keys(TURBOS)[i];if(S.money<TURBOS[k].preco)return;S.money-=TURBOS[k].preco;UI.cur().turbo=k;UI.note('Turbo '+k+' instalado.')},
  remap(i){const k=Object.keys(REMAPS)[i];if(S.money<REMAPS[k].preco)return;S.money-=REMAPS[k].preco;UI.cur().remap=k;UI.note('Remap '+k+' feito.')},
  exhaust(name){const c=UI.cur(),ex=EXHAUSTS[name];if(!c||!ex||c.exhaust===name||S.money<ex.preco)return;S.money-=ex.preco;c.exhaust=name;car.setExhaust(name);UI.note('Escapamento '+name+' instalado.')},
- tool(){S.wrench=!S.wrench;UI.note(S.wrench?'Chave mecânica equipada.':'Chave mecânica guardada.')},
- remove(i){const c=UI.cur(),w=c?.wear[i];if(!S.wrench||!w||w.busy||w.removed||!atLift())return;w.removed=true;createPart(w,i);UI.note(w.p+' removido. Aperte F, segure a peça com o mouse e leve ao equipamento.')},
- install(i){const c=UI.cur(),w=c?.wear[i];if(!S.wrench||!w||w.busy||!w.removed||!atLift())return;if(!pieceNearCar(w)){UI.note('Traga a peça até o elevador antes de reinstalar.');return}w.removed=false;removeMesh(w);UI.note(w.p+' reinstalado com a chave.')},
  lift(){const l=atLift();if(!l)return;l.raised=!l.raised;v=0;car.position.y=l.raised?1.65:0;l.platform.position.y=l.raised?1.73:.22;UI.note(l.raised?'Elevador levantado.':'Elevador abaixado.')},
  service(i,kind){const c=UI.cur(),w=c?.wear[i];if(!w||!w.removed||w.busy||!serviceAllowed(w,kind)||!nearStation(kind)||!pieceNearStation(w,kind)){UI.note('Leve a peça até este equipamento e solte-a no chão.');return;}if(kind==='grind'&&w.v>90){UI.note('Desgaste acima de 90: substitua a peça.');return}w.busy=true;UI.note(w.p+' em manutenção...');setTimeout(()=>{w.v=kind==='charge'?0:Math.max(0,w.v-(kind==='wash'?25:40));w.busy=false;if(S.menu===kind)UI.note(w.p+' pronto. Volte ao elevador e reinstale a peça.')},kind==='grind'?10000:5000)},
- paint(color){const c=UI.cur();if(!c||S.money<250)return;S.money-=250;c.cor=color;updateCar(c);UI.note('Nova pintura aplicada.')},
  sport(i){const c=UI.cur();const p=PARTS[i];if(S.money<600||c.sport.includes(p))return;S.money-=600;c.sport.push(p);UI.note(p+' esportivo instalado.')},
  draw(){
   moneyEl.textContent=S.money;
   const c=UI.cur();
-  const titles={junk:'Ferro-velho',garage:'Garagem',shop:'Oficina',buyer:'Concessionária',grind:'Retífica',wash:'Pia de peças',charge:'Carregador de bateria'};
+  const titles={junk:'Ferro-velho',garage:'Garagem',shop:'Elevador e loja',buyer:'Concessionária',grind:'Retífica',wash:'Pia de peças',charge:'Carregador de bateria'};
   let h=`<button class='x' onclick='UI.close()'>Fechar</button><h2>${titles[S.menu]}</h2><div>Dinheiro: R$ ${S.money}</div>`;
   if(S.note)h+=`<div class='box'>${S.note}</div>`;
   if(S.menu==='junk'){
@@ -322,16 +365,14 @@ const UI={
   if(S.menu==='shop'){
    if(!c)h+='<p>Escolha um carro na garagem primeiro.</p>';
    else{
-    h+=`<div class='box'><b>${c.n}</b> - ${hp(c)} cv</div>`;
+    h+=`<div class='box'><b>${c.n}</b> - ${hp(c)} cv<br><small>Aqui ficam só as compras. O trabalho de mecânico agora é feito com as ferramentas: 1 chave inglesa (tira e põe peças), 2 chave de fenda (altura da suspensão), 3 scanner, 4 lata de tinta. Saia do carro com F.</small></div>`;
+    h+=`<div class='box'><button ${!atLift()?'disabled':''} onclick='UI.lift()'>${atLift()?.raised?'Abaixar':'Levantar'} elevador</button> ${atLift()?'Carro no elevador.':'Estacione no centro de um dos elevadores.'}</div>`;
     const vis=c.scanned?c.defects.filter(k=>DEF[k].motor||S.scanner>1):[];
-    h+=`<div class='box'><b>Scanner ${S.scanner===1?'básico (só motor)':'avançado'}</b><br>`;
-    h+=vis.length?vis.map(k=>`${DEF[k].nome} - R$ ${DEF[k].custo}<button ${S.money<DEF[k].custo?'disabled':''} onclick='UI.fix("${k}")'>Consertar</button><br>`).join(''):(c.scanned?'Nenhum defeito encontrado.':'Escaneie o carro para ver os defeitos.');
-    if(!c.scanned)h+=`<br><button onclick='UI.doScan()'>Escanear este carro</button>`;if(S.scanner===1)h+=`<br><button ${S.money<2000?'disabled':''} onclick='UI.scan()'>Scanner avançado R$ 2000</button>`;
+    h+=`<div class='box'><b>Consertos (depois de usar o scanner)</b><br>`+(vis.length?vis.map(k=>`${DEF[k].nome} - R$ ${DEF[k].custo}<button ${S.money<DEF[k].custo?'disabled':''} onclick='UI.fix("${k}")'>Consertar</button><br>`).join(''):'Use o scanner (tecla 3) perto do carro.');
+    if(S.scanner===1)h+=`<br><button ${S.money<2000?'disabled':''} onclick='UI.scan()'>Scanner avançado R$ 2000</button>`;
     h+='</div>';
-    h+=`<div class='box'><b>Elevador e chave mecânica</b><br><button onclick='UI.tool()'>${S.wrench?'Guardar chave':'Pegar chave mecânica'}</button><button ${!atLift()?'disabled':''} onclick='UI.lift()'>${atLift()?.raised?'Abaixar':'Levantar'} elevador</button><br>${atLift()?'Carro no elevador.':'Estacione no centro de um dos dois elevadores para desmontar.'}</div>`;
-    h+=`<div class='box'><b>Peças</b><br><small>Saia do carro com F. Segure a peça com o mouse e leve-a ao equipamento. Volte com ela ao elevador para reinstalar.</small><br>`+c.wear.map((w,i)=>`${w.p}: ${c.scanned||w.removed?w.v+'% desgaste':'não escaneado'} — ${w.busy?'em serviço':w.removed?'removido':'instalado'} <button ${!S.wrench||!atLift()||w.busy?'disabled':''} onclick='UI.${w.removed?'install':'remove'}(${i})'>${w.removed?'Reinstalar':'Remover'}</button>${w.v>90?`<button ${!w.removed||w.busy||S.money<300?'disabled':''} onclick='UI.swap(${i})'>Trocar R$ 300</button>`:''}<br>`).join('')+'</div>';
+    h+=`<div class='box'><b>Peças</b><br>`+c.wear.map(w=>`${w.p}: ${c.scanned||w.removed?w.v+'% desgaste':'não escaneado'} — ${w.busy?'em serviço':w.removed?'removido':'instalado'}${w.v>90?`<button ${!w.removed||w.busy||S.money<300?'disabled':''} onclick='UI.swap(${c.wear.indexOf(w)})'>Trocar R$ 300</button>`:''}<br>`).join('')+'</div>';
     h+=`<div class='box'><b>Escapamento — ${c.exhaust}</b><br>`+Object.entries(EXHAUSTS).map(([n,e])=>`<button ${c.exhaust===n||S.money<e.preco?'disabled':''} onclick='UI.exhaust("${n}")'>${n} R$ ${e.preco}</button>`).join('')+'</div>';
-    h+=`<div class='box'><b>Pintura — R$ 250</b><br>`+[[0x346495,'Azul'],[0xb12c35,'Vermelho'],[0x202428,'Preto'],[0xdbdce1,'Prata'],[0x56704d,'Verde']].map(([n,t])=>`<button ${S.money<250?'disabled':''} onclick='UI.paint(${n})'>${t}</button>`).join('')+'</div>';
     h+=`<div class='box'><b>Turbo</b><br>`+Object.keys(TURBOS).map((k,i)=>`<button ${S.money<TURBOS[k].preco?'disabled':''} onclick='UI.turbo(${i})'>${k} +${TURBOS[k].hp} cv R$ ${TURBOS[k].preco}</button>`).join('')+'</div>';
     h+=`<div class='box'><b>Remap</b><br>`+Object.keys(REMAPS).map((k,i)=>`<button ${S.money<REMAPS[k].preco?'disabled':''} onclick='UI.remap(${i})'>${k} +${REMAPS[k].hp} cv R$ ${REMAPS[k].preco}</button>`).join('')+'</div>';
     h+=`<div class='box'><b>Peças esportivas</b><br>`+PARTS.slice(0,4).map((p,i)=>`<button ${S.money<600||c.sport.includes(p)?'disabled':''} onclick='UI.sport(${i})'>${p} esportivo R$ 600</button>`).join('')+'</div>'}}
@@ -350,6 +391,9 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();
  keys[k]=true;if(e.repeat)return;
  if(k==='f')toggleWalking();
  if(k==='e'&&near)near.acao();
+ if(['1','2','3','4'].includes(k))setTool(+k);
+ if(k==='q')useTool();
+ if(k==='c'){colorIdx=(colorIdx+1)%COLORS.length;say('Cor da tinta: '+COLORS[colorIdx][1]+'.')}
 });
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 addEventListener('blur',()=>{Object.keys(keys).forEach(k=>keys[k]=false);held=null;drag=false});
@@ -384,7 +428,6 @@ function loop(){
    const nx=player.position.x+dx/mag*3.8*dt,nz=player.position.z+dz/mag*3.8*dt;
    if(!blocked(nx,player.position.z,.27))player.position.x=nx;
    if(!blocked(player.position.x,nz,.27))player.position.z=nz;
-   // Keep camera yaw independent of character walk direction.
    const step=Math.sin(performance.now()*.012)*.4;legs[0].rotation.x=step;legs[1].rotation.x=-step;arms[0].rotation.x=-step;arms[1].rotation.x=step;
   }else legs.forEach(l=>l.rotation.x=0);
   if(held){const a=player.rotation.y+camYaw;held.position.set(player.position.x+Math.sin(a)*.85,1.05,player.position.z+Math.cos(a)*.85);arms.forEach(x=>x.rotation.x=-.6)}
@@ -420,7 +463,10 @@ function loop(){
  const target=new THREE.Vector3(o.position.x+Math.sin(a)*camDist*Math.cos(camPitch),o.position.y+1.5+camDist*Math.sin(camPitch),o.position.z+Math.cos(a)*camDist*Math.cos(camPitch));
  camPos.lerp(target,Math.min(1,dt*8));cam.position.copy(camPos);cam.lookAt(o.position.x,o.position.y+1.15,o.position.z);
  near=null;let best=Infinity;for(const z of zones){const d=actorDist(z);if(d<(z.range||6)&&d<best){near=z;best=d}}
- if(performance.now()>noticeUntil)msg.textContent=near&&!S.menu?near.nome+' — aperte E':walking&&!S.menu?'F para entrar no carro':'';
+ if(performance.now()>noticeUntil){
+  const c=UI.cur();
+  msg.textContent=S.menu?'':walking&&S.tool&&c&&atLift()?TOOLS[S.tool]+': aperte Q perto do carro':near?near.nome+' — aperte E':walking?'F para entrar no carro':'';
+ }
  shopRoof.visible=!(Math.abs(o.position.x-40)<9&&Math.abs(o.position.z+40)<8);composer.render()
 }
 loop();
